@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827"><meta name="description" content="개인 주식 포트폴리오 및 투자일지">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<title>MY STOCK MANAGER PRO</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div><small>PERSONAL INVESTMENT DASHBOARD</small><h1>MY STOCK MANAGER <b>PRO</b></h1></div><button id="installBtn" class="ghost" hidden>앱 설치</button></header>
+<main>
+<section class="summary">
+ <div class="metric"><small>국내 매수원금</small><strong id="krwCost">-</strong></div>
+ <div class="metric"><small>미국 매수원금</small><strong id="usdCost">-</strong></div>
+ <div class="metric"><small>평가손익 (원화 환산)</small><strong id="profit">시세 입력 필요</strong></div>
+ <div class="metric"><small>환율 (USD/KRW)</small><input id="fx" type="number" value="1400" min="1"></div>
+</section>
+<nav><button class="tab active" data-tab="portfolio">포트폴리오</button><button class="tab" data-tab="journal">투자일지</button><button class="tab" data-tab="backup">가져오기/백업</button></nav>
+<section id="portfolio" class="panel">
+ <div class="sectionhead"><h2>보유 종목</h2><button id="addStock">+ 종목 추가</button></div>
+ <div class="legend"><span class="up">■ 상승</span><span class="down">■ 하락</span><span>■ 미입력</span></div>
+ <div id="stocks" class="stockgrid"></div>
+ <p class="note">현재가와 당일 등락률은 직접 입력하거나 거래내역 파일을 가져와 관리하세요. 실시간 시세/API 연결은 포함되어 있지 않습니다.</p>
+</section>
+<section id="journal" class="panel" hidden>
+ <div class="sectionhead"><h2>매매 투자일지</h2><button id="addTrade">+ 거래 기록</button></div>
+ <div class="tablewrap"><table><thead><tr><th>일자</th><th>종목</th><th>구분</th><th>수량</th><th>가격</th><th>수수료</th><th></th></tr></thead><tbody id="trades"></tbody></table></div>
+ <p class="note">매수·매도 내역을 기록합니다. 이 앱의 투자일지는 기록·관리용이며 세금·수수료 계산은 실제 증권사 명세와 대조하세요.</p>
+</section>
+<section id="backup" class="panel" hidden>
+ <h2>데이터 가져오기 및 백업</h2>
+ <p>미래에셋에서 내려받은 거래내역 CSV 파일을 가져올 수 있습니다. CSV 열 이름은 날짜, 종목명, 구분(매수/매도), 수량, 가격, 수수료를 권장합니다.</p>
+ <label class="file">CSV 가져오기<input type="file" id="csvFile" accept=".csv,text/csv"></label>
+ <button id="exportCsv" class="secondary">투자일지 CSV 내보내기</button>
+ <button id="backupJson" class="secondary">전체 데이터 백업(JSON)</button>
+ <label class="file">백업 복원(JSON)<input type="file" id="restoreJson" accept=".json,application/json"></label>
+ <button id="clearData" class="danger">전체 데이터 초기화</button>
+ <p class="note">데이터는 기본적으로 이 기기의 브라우저 저장공간에 보관됩니다. 브라우저 데이터 삭제·기기 변경 전에 백업하세요.</p>
+</section>
+</main>
+<dialog id="stockDialog"><form method="dialog" id="stockForm"><h2 id="stockTitle">종목 추가</h2><input type="hidden" id="stockId">
+<label>시장<select id="market"><option>한국</option><option>미국</option></select></label>
+<label>종목명<input id="name" required></label><label>종목코드/티커<input id="code" required></label>
+<label>보유 수량<input id="qty" type="number" step="any" min="0"></label><label>평균 매수가<input id="avg" type="number" step="any" min="0"></label>
+<label>현재가<input id="price" type="number" step="any" min="0"></label><label>당일 등락률 (%)<input id="change" type="number" step="any"></label>
+<div class="actions"><button value="cancel" class="secondary">취소</button><button id="saveStock" value="default">저장</button></div></form></dialog>
+<dialog id="tradeDialog"><form method="dialog" id="tradeForm"><h2>거래 기록 추가</h2>
+<label>거래일<input id="tradeDate" type="date" required></label><label>종목명<input id="tradeName" required></label>
+<label>시장<select id="tradeMarket"><option>한국</option><option>미국</option></select></label>
+<label>구분<select id="side"><option>매수</option><option>매도</option></select></label>
+<label>수량<input id="tradeQty" type="number" min="0.000001" step="any" required></label><label>가격<input id="tradePrice" type="number" min="0" step="any" required></label><label>수수료<input id="fee" type="number" min="0" step="any" value="0"></label><label>메모<input id="memo"></label>
+<div class="actions"><button value="cancel" class="secondary">취소</button><button id="saveTrade" value="default">기록</button></div></form></dialog>
+<footer>MY STOCK MANAGER PRO · 개인 투자 기록용</footer>
+<script src="app.js"></script>
+</body></html>
