@@ -17,10 +17,11 @@
 </section>
 <nav><button class="tab active" data-tab="portfolio">포트폴리오</button><button class="tab" data-tab="journal">투자일지</button><button class="tab" data-tab="backup">가져오기/백업</button></nav>
 <section id="portfolio" class="panel">
- <div class="sectionhead"><h2>보유 종목</h2><button id="addStock">+ 종목 추가</button></div>
+ <div class="sectionhead"><h2>보유 종목</h2><div class="toolbar"><button id="refreshQuotes" class="secondary">시세 새로고침</button><button id="addStock">+ 종목 추가</button></div></div>
+ <p id="quoteStatus" class="quote-status" role="status">시세 연결 준비 중</p>
  <div class="legend"><span class="up">■ 상승</span><span class="down">■ 하락</span><span>■ 미입력</span></div>
  <div id="stocks" class="stockgrid"></div>
- <p class="note">현재가와 당일 등락률은 직접 입력하거나 거래내역 파일을 가져와 관리하세요. 실시간 시세/API 연결은 포함되어 있지 않습니다.</p>
+ <p class="note">한국투자증권 API에서 국내·미국 주식 시세를 조회합니다. 자동 갱신은 60초 간격의 조회 방식이며, 실시간 WebSocket은 별도 연동이 필요합니다. 환율은 현재 수동 입력 방식입니다.</p>
 </section>
 <section id="journal" class="panel" hidden>
  <div class="sectionhead"><h2>매매 투자일지</h2><button id="addTrade">+ 거래 기록</button></div>

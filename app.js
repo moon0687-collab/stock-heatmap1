@@ -1,6 +1,10 @@
 const $=id=>document.getElementById(id);
+const KIS_BASE="https://stock-manager-kis.moon0687.workers.dev";
+const AUTO_REFRESH_MS=60000;
+let quoteBusy=false; let lastQuoteUpdate=null; let quoteTimer=null;
 const seed=[{id:1,name:"팔란티어",code:"PLTR",market:"미국",qty:11,avg:152,price:"",change:""},{id:2,name:"JYP Ent.",code:"035900",market:"한국",qty:12,avg:78000,price:"",change:""},{id:3,name:"율촌화학",code:"008730",market:"한국",qty:60,avg:30000,price:"",change:""}];
 let data=JSON.parse(localStorage.getItem("msmp-data")||"null")||{stocks:seed,trades:[],fx:1400};
+if(!Array.isArray(data.stocks))data.stocks=[];if(!Array.isArray(data.trades))data.trades=[];if(!data.fx)data.fx=1400;
 let deferredPrompt=null;
 function save(){localStorage.setItem("msmp-data",JSON.stringify(data));render()}
 function n(v){return Number(v)||0} function won(v){return n(v).toLocaleString("ko-KR",{maximumFractionDigits:2})+"원"}
@@ -10,11 +14,21 @@ function render(){
  data.stocks.forEach(s=>{let cost=n(s.qty)*n(s.avg),p=n(s.qty)*(n(s.price)-n(s.avg));if(s.market==="한국"){kCost+=cost;profit+=p}else{uCost+=cost;profit+=p*n(data.fx)}if(!n(s.price))allPrices=false});
  $("krwCost").textContent=won(kCost);$("usdCost").textContent="$"+uCost.toLocaleString("en-US",{maximumFractionDigits:2});
  $("profit").textContent=allPrices?((profit>=0?"+":"")+won(profit)):"현재가 입력 필요";$("profit").style.color=allPrices?(profit>=0?"#ff7777":"#78b5ff"):"#eef3fb";
- $("stocks").innerHTML=data.stocks.map(s=>{let c=n(s.price)>0&&n(s.avg)>0?(n(s.price)/n(s.avg)-1)*100:null;let cls=c===null?"neutral":c>=0?"upbg":"downbg";let pct=s.change===""?"--":(n(s.change)>0?"+":"")+n(s.change).toFixed(2)+"%";return `<article class="stock ${cls}"><div><span class="ticker">${esc(s.code)} · ${s.market}</span><h3>${esc(s.name)}</h3><div class="change">${pct}</div><p>${s.qty}주 · 평단 ${s.avg||"-"} · 현재 ${s.price||"미입력"}</p>${c!==null?`<p>평단 대비 ${c.toFixed(2)}%</p>`:""}</div><div><button data-edit="${s.id}">수정</button> <button data-del="${s.id}">삭제</button></div></article>`}).join("");
+ $("stocks").innerHTML=data.stocks.map(s=>{let c=n(s.price)>0&&n(s.avg)>0?(n(s.price)/n(s.avg)-1)*100:null;let cls=c===null?"neutral":c>=0?"upbg":"downbg";let pct=s.change===""||s.change===undefined?"--":(n(s.change)>0?"+":"")+n(s.change).toFixed(2)+"%";let px=n(s.price)>0?(s.market==="미국"?"$":"")+n(s.price).toLocaleString(s.market==="미국"?"en-US":"ko-KR",{maximumFractionDigits:4})+(s.market==="한국"?"원":""):"미입력";return `<article class="stock ${cls}"><div><span class="ticker">${esc(s.code)} · ${s.market}</span><h3>${esc(s.name)}</h3><div class="change">${pct}</div><div class="price-line">현재가 ${px}</div><p>${s.qty}주 · 평단 ${s.market==="미국"?"$":""}${n(s.avg).toLocaleString("ko-KR")}</p>${c!==null?`<p>평단 대비 ${c.toFixed(2)}%</p>`:""}</div><div><button data-edit="${s.id}">수정</button> <button data-del="${s.id}">삭제</button></div></article>`}).join("");
  $("trades").innerHTML=data.trades.slice().reverse().map(t=>`<tr><td>${esc(t.date)}</td><td>${esc(t.name)}</td><td>${esc(t.side)}</td><td>${t.qty}</td><td>${t.price}</td><td>${t.fee||0}</td><td><button data-tradedel="${t.id}">삭제</button></td></tr>`).join("")||'<tr><td colspan="7">아직 기록된 거래가 없습니다.</td></tr>';
 }
 function esc(x){return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["portfolio","journal","backup"].forEach(id=>$(id).hidden=id!==b.dataset.tab)});
+
+function setQuoteStatus(message,kind=""){const el=$("quoteStatus");if(!el)return;el.textContent=message;el.className="quote-status"+(kind?" "+kind:"")}
+function quoteValue(obj,keys){for(const k of keys){if(obj&&obj[k]!==undefined&&obj[k]!==null&&obj[k]!=="")return Number(obj[k])}return NaN}
+async function fetchQuote(stock){const market=stock.market==="한국"?"KR":"US";const code=String(stock.code||"").trim().toUpperCase();if(!code)throw Error(stock.name+": 종목코드가 없습니다.");const url=new URL(KIS_BASE+"/quote");url.searchParams.set("market",market);url.searchParams.set("code",code);if(market==="US")url.searchParams.set("exchange",stock.exchange||"NAS");const response=await fetch(url.toString(),{method:"GET",cache:"no-store"});let body;try{body=await response.json()}catch{throw Error(stock.name+": 서버 응답을 읽을 수 없습니다.")}if(!response.ok||body.status!=="ok")throw Error(stock.name+": "+(body.message||body.error||("HTTP "+response.status)));const d=body.data||{};const price=market==="KR"?quoteValue(d,["stck_prpr","prpr"]):quoteValue(d,["last","ovrs_nmix_prpr"]);const change=market==="KR"?quoteValue(d,["prdy_ctrt","rate"]):quoteValue(d,["rate"]);if(!Number.isFinite(price)||price<=0)throw Error(stock.name+": 현재가 데이터가 없습니다.");stock.price=String(price);if(Number.isFinite(change))stock.change=String(change);stock.quoteAt=body.receivedAt||new Date().toISOString();return stock}
+async function refreshQuotes(){if(quoteBusy)return;const targets=data.stocks.filter(s=>s.code);if(!targets.length){setQuoteStatus("조회할 종목이 없습니다.");return}quoteBusy=true;const btn=$("refreshQuotes");if(btn){btn.disabled=true;btn.textContent="조회 중…"}setQuoteStatus("국내·미국 주식 시세를 조회하고 있습니다.");let ok=0,errors=[];try{const results=await Promise.allSettled(targets.map(fetchQuote));results.forEach((r,i)=>{if(r.status==="fulfilled")ok++;else errors.push(r.reason?.message||targets[i].name+" 조회 실패")});lastQuoteUpdate=new Date();localStorage.setItem("msmp-data",JSON.stringify(data));render();if(errors.length)setQuoteStatus(`${ok}개 종목 조회 성공 · ${errors.length}개 실패: ${errors.join(" / ")}`,ok?"":"error");else setQuoteStatus(`${ok}개 종목 시세 갱신 완료 · ${lastQuoteUpdate.toLocaleTimeString("ko-KR")}`,"ok")}catch(e){setQuoteStatus("시세 조회 오류: "+e.message,"error")}finally{quoteBusy=false;if(btn){btn.disabled=false;btn.textContent="시세 새로고침"}}}
+function startQuotePolling(){if(quoteTimer)clearInterval(quoteTimer);quoteTimer=setInterval(()=>{if(!document.hidden)refreshQuotes()},AUTO_REFRESH_MS)}
+$("refreshQuotes").addEventListener("click",refreshQuotes);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshQuotes()});
+
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["portfolio","journal","backup"].forEach(id=>$(id).hidden=id!==b.dataset.tab)});
 $("fx").onchange=e=>{data.fx=n(e.target.value)||1400;save()};
 $("addStock").onclick=()=>{ $("stockForm").reset();$("stockId").value="";$("stockTitle").textContent="종목 추가";$("stockDialog").showModal()};
 $("stocks").onclick=e=>{let id=Number(e.target.dataset.edit);if(id){let s=data.stocks.find(x=>x.id===id);$("stockId").value=id;["market","name","code","qty","avg","price","change"].forEach(k=>$(k).value=s[k]??"");$("stockTitle").textContent="종목 수정";$("stockDialog").showModal()}let del=Number(e.target.dataset.del);if(del&&confirm("이 종목을 삭제할까요?")){data.stocks=data.stocks.filter(x=>x.id!==del);save()}};
@@ -33,3 +47,5 @@ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPro
 $("installBtn").onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$("installBtn").hidden=true}else alert("브라우저 메뉴에서 '앱 설치' 또는 '홈 화면에 추가'를 선택하세요.")};
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js"));
 render();
+refreshQuotes();
+startQuotePolling();
