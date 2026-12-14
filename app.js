@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const KIS_BASE="https://stock-manager-kis.moon0687.workers.dev";
 const AUTO_REFRESH_MS=60000;
-let quoteBusy=false; let lastQuoteUpdate=null; let quoteTimer=null;
+let quoteBusy=false; let lastQuoteUpdate=null; let quoteTimer=null; let fxTimer=null; let fxBusy=false;
 const seed=[{id:1,name:"팔란티어",code:"PLTR",market:"미국",qty:11,avg:152,price:"",change:""},{id:2,name:"JYP Ent.",code:"035900",market:"한국",qty:12,avg:78000,price:"",change:""},{id:3,name:"율촌화학",code:"008730",market:"한국",qty:60,avg:30000,price:"",change:""}];
 let data=JSON.parse(localStorage.getItem("msmp-data")||"null")||{stocks:seed,trades:[],fx:1400};
 if(!Array.isArray(data.stocks))data.stocks=[];if(!Array.isArray(data.trades))data.trades=[];if(!data.fx)data.fx=1400;
@@ -22,6 +22,37 @@ function esc(x){return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function setQuoteStatus(message,kind=""){const el=$("quoteStatus");if(!el)return;el.textContent=message;el.className="quote-status"+(kind?" "+kind:"")}
 function quoteValue(obj,keys){for(const k of keys){if(obj&&obj[k]!==undefined&&obj[k]!==null&&obj[k]!=="")return Number(obj[k])}return NaN}
 async function fetchQuote(stock){const market=stock.market==="한국"?"KR":"US";const code=String(stock.code||"").trim().toUpperCase();if(!code)throw Error(stock.name+": 종목코드가 없습니다.");const url=new URL(KIS_BASE+"/quote");url.searchParams.set("market",market);url.searchParams.set("code",code);if(market==="US")url.searchParams.set("exchange",stock.exchange||"NAS");const response=await fetch(url.toString(),{method:"GET",cache:"no-store"});let body;try{body=await response.json()}catch{throw Error(stock.name+": 서버 응답을 읽을 수 없습니다.")}if(!response.ok||body.status!=="ok")throw Error(stock.name+": "+(body.message||body.error||("HTTP "+response.status)));const d=body.data||{};const price=market==="KR"?quoteValue(d,["stck_prpr","prpr"]):quoteValue(d,["last","ovrs_nmix_prpr"]);const change=market==="KR"?quoteValue(d,["prdy_ctrt","rate"]):quoteValue(d,["rate"]);if(!Number.isFinite(price)||price<=0)throw Error(stock.name+": 현재가 데이터가 없습니다.");stock.price=String(price);if(Number.isFinite(change))stock.change=String(change);stock.quoteAt=body.receivedAt||new Date().toISOString();return stock}
+
+async function refreshFx(){
+  if(fxBusy)return;
+  fxBusy=true;
+  const status=$("fxStatus");
+  if(status){status.textContent="무료 기준환율 확인 중…";status.className="quote-status";}
+  try{
+    const response=await fetch(KIS_BASE+"/fx",{method:"GET",cache:"no-store"});
+    let body;
+    try{body=await response.json()}catch{throw Error("환율 서버 응답을 읽을 수 없습니다.");}
+    if(!response.ok||body.status!=="ok")throw Error(body.message||body.error||("HTTP "+response.status));
+    const rate=Number(body.rates?.KRW ?? body.rate);
+    if(!Number.isFinite(rate)||rate<=0)throw Error("환율 데이터가 올바르지 않습니다.");
+    data.fx=rate;
+    localStorage.setItem("msmp-data",JSON.stringify(data));
+    render();
+    if(status){
+      const date=body.date||"제공일 미표시";
+      status.textContent=`USD/KRW ${rate.toLocaleString("ko-KR",{maximumFractionDigits:4})} · 기준일 ${date} · 무료 기준환율`;
+      status.className="quote-status ok";
+    }
+  }catch(error){
+    if(status){status.textContent="환율 자동 조회 실패: "+error.message+" · 기존 환율을 유지합니다.";status.className="quote-status error";}
+  }finally{fxBusy=false;}
+}
+function startFxPolling(){
+  if(fxTimer)clearInterval(fxTimer);
+  refreshFx();
+  fxTimer=setInterval(()=>{if(!document.hidden)refreshFx()},5*60*1000);
+}
+
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function isRateLimitError(error){const m=String(error?.message||error||"").toLowerCase();return m.includes("초당")||m.includes("거래건수")||m.includes("too many")||m.includes("rate limit")||m.includes("429")}
 async function fetchQuoteWithRetry(stock){try{return await fetchQuote(stock)}catch(error){if(!isRateLimitError(error))throw error;setQuoteStatus(`${stock.name}: API 호출 제한 감지 · 잠시 대기 후 재시도합니다.`);await sleep(3000);return await fetchQuote(stock)}}
@@ -32,7 +63,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshQuo
 
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
 document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["portfolio","journal","backup"].forEach(id=>$(id).hidden=id!==b.dataset.tab)});
-$("fx").onchange=e=>{data.fx=n(e.target.value)||1400;save()};
+$("fx").onchange=e=>{data.fx=n(e.target.value)||1400;save();const st=$("fxStatus");if(st){st.textContent="환율을 수동 변경했습니다. 다음 자동 조회 때 무료 기준환율로 갱신됩니다.";st.className="quote-status";}};
 $("addStock").onclick=()=>{ $("stockForm").reset();$("stockId").value="";$("stockTitle").textContent="종목 추가";$("stockDialog").showModal()};
 $("stocks").onclick=e=>{let id=Number(e.target.dataset.edit);if(id){let s=data.stocks.find(x=>x.id===id);$("stockId").value=id;["market","name","code","qty","avg","price","change"].forEach(k=>$(k).value=s[k]??"");$("stockTitle").textContent="종목 수정";$("stockDialog").showModal()}let del=Number(e.target.dataset.del);if(del&&confirm("이 종목을 삭제할까요?")){data.stocks=data.stocks.filter(x=>x.id!==del);save()}};
 $("saveStock").onclick=e=>{e.preventDefault();let id=Number($("stockId").value);let s={id:id||Date.now(),market:$("market").value,name:$("name").value,code:$("code").value,qty:n($("qty").value),avg:n($("avg").value),price:$("price").value,change:$("change").value};if(!s.name||!s.code)return alert("종목명과 코드를 입력하세요.");if(id)data.stocks=data.stocks.map(x=>x.id===id?s:x);else data.stocks.push(s);$("stockDialog").close();save()};
@@ -52,3 +83,4 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 render();
 refreshQuotes();
 startQuotePolling();
+startFxPolling();
